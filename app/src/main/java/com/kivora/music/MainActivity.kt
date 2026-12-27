@@ -191,7 +191,6 @@ class MainActivity : AppCompatActivity() {
 
     // Keep large MediaStore scans and video thumbnail decoding off the UI thread.
     private val musicScanExecutor = Executors.newSingleThreadExecutor()
-    private var songRenderLimit = 80
     private var videoRenderLimit = 60
     private val videoScanExecutor = Executors.newSingleThreadExecutor()
     private var musicScanRequestId = 0
@@ -658,6 +657,23 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
+        header.addView(label("↻", 22f, Color.rgb(232, 213, 255), true).apply {
+            gravity = Gravity.CENTER
+            minWidth = dp(44)
+            minHeight = dp(44)
+            contentDescription = "Rotate screen"
+            background = roundedBackground(Color.rgb(48, 31, 68), 14).apply {
+                setStroke(dp(1), customization.accentArgb)
+            }
+            setOnClickListener {
+                val landscape = resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                requestedOrientation = if (landscape) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                } else {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+        })
         header.addView(label("⚙", 22f, Color.rgb(232, 213, 255), true).apply {
             gravity = Gravity.CENTER
             minWidth = dp(44)
@@ -1647,7 +1663,6 @@ class MainActivity : AppCompatActivity() {
                     count: Int
                 ) {
                     searchQuery = s?.toString().orEmpty()
-                    songRenderLimit = 80
                     videoRenderLimit = 60
                     clearSearchButton.visibility =
                         if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -3787,57 +3802,51 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        visibleSongs.take(songRenderLimit).forEachIndexed { songIndex, song ->
-            val uri = song.uri.toString()
-
-            songList.addView(
-                ComposeView(this).apply {
-                    setContent {
-                        A1SongRow(
-                            song = song,
-                            isFavorite = favoriteSongUris.contains(uri),
-                            isInPlaylist = selectedPlaylist != null,
-                            onArtworkReady = { imageView -> loadArtworkInto(imageView, song) },
-                            onPlay = { playSong(song) },
-                            onFavorite = { toggleFavorite(song) },
-                            onAddToPlaylist = { showAddToPlaylistDialog(song) },
-                            onRemoveFromPlaylist = { removeFromPlaylist(song) },
-                            onMore = { showQueueActions(song) }
-                        )
-                    }
-                },
-                LinearLayout.LayoutParams(-1, -2).apply {
-                    bottomMargin = dp(8)
-                }
-            )
-
-            // Original 320x50 banner: one placement after song 4, only for libraries over 50 songs.
-            if (visibleSongs.size > 50 && songIndex == 3 && visibleSongs.size > 8) {
+        // Render the complete filtered library in small main-thread batches.
+        // This keeps the screen responsive even when a device contains thousands of tracks.
+        val renderRequestId = ++songRenderRequestId
+        val batchSize = 20
+        fun appendSongBatch(startIndex: Int) {
+            if (renderRequestId != songRenderRequestId || isFinishing || isDestroyed) return
+            val endIndex = minOf(startIndex + batchSize, visibleSongs.size)
+            for (songIndex in startIndex until endIndex) {
+                val song = visibleSongs[songIndex]
+                val uri = song.uri.toString()
                 songList.addView(
-                    AdsterraSongListBanner.create(this),
+                    ComposeView(this).apply {
+                        setContent {
+                            A1SongRow(
+                                song = song,
+                                isFavorite = favoriteSongUris.contains(uri),
+                                isInPlaylist = selectedPlaylist != null,
+                                onArtworkReady = { imageView -> loadArtworkInto(imageView, song) },
+                                onPlay = { playSong(song) },
+                                onFavorite = { toggleFavorite(song) },
+                                onAddToPlaylist = { showAddToPlaylistDialog(song) },
+                                onRemoveFromPlaylist = { removeFromPlaylist(song) },
+                                onMore = { showQueueActions(song) }
+                            )
+                        }
+                    },
                     LinearLayout.LayoutParams(-1, -2).apply {
-                        topMargin = dp(2)
-                        bottomMargin = dp(4)
+                        bottomMargin = dp(8)
                     }
                 )
+                // A clearly separated 320x50 Adsterra banner after each ten tracks.
+                if ((songIndex + 1) % 10 == 0 && songIndex < visibleSongs.lastIndex) {
+                    songList.addView(
+                        AdsterraSongListBanner.create(this),
+                        LinearLayout.LayoutParams(-1, -2).apply {
+                            topMargin = dp(2)
+                            bottomMargin = dp(4)
+                        }
+                    )
+                }
             }
+            if (endIndex < visibleSongs.size) handler.post { appendSongBatch(endIndex) }
         }
-        if (visibleSongs.size > songRenderLimit) {
-            val remaining = visibleSongs.size - songRenderLimit
-            songList.addView(label("LOAD MORE SONGS  ·  $remaining REMAINING", 12f, Color.rgb(231, 210, 255), true).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(18), dp(15), dp(18), dp(15))
-                background = roundedBackground(Color.rgb(54, 33, 76), 16).apply {
-                    setStroke(dp(1), Color.rgb(169, 118, 216))
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    songRenderLimit += 80
-                    renderSongs(searchBox.text?.toString().orEmpty())
-                }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(12) })
-        }
+        appendSongBatch(0)
+
     }
 
     private fun renderAlbumGroups(items: List<Song>) {
