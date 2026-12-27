@@ -3658,6 +3658,7 @@ class MainActivity : AppCompatActivity() {
             !::libraryCount.isInitialized
         ) return
 
+        val renderRequestId = ++songRenderRequestId
         songList.removeAllViews()
 
         val normalized = query.trim().lowercase(Locale.ROOT)
@@ -3804,7 +3805,6 @@ class MainActivity : AppCompatActivity() {
 
         // Render the complete filtered library in small main-thread batches.
         // This keeps the screen responsive even when a device contains thousands of tracks.
-        val renderRequestId = ++songRenderRequestId
         val batchSize = 20
         fun appendSongBatch(startIndex: Int) {
             if (renderRequestId != songRenderRequestId || isFinishing || isDestroyed) return
@@ -3833,7 +3833,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 )
                 // A clearly separated 320x50 Adsterra banner after each ten tracks.
-                if ((songIndex + 1) % 10 == 0 && songIndex < visibleSongs.lastIndex) {
+                if ((songIndex + 1) % 10 == 0) {
                     songList.addView(
                         AdsterraSongListBanner.create(this),
                         LinearLayout.LayoutParams(-1, -2).apply {
@@ -3843,7 +3843,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
-            if (endIndex < visibleSongs.size) handler.post { appendSongBatch(endIndex) }
+            if (endIndex < visibleSongs.size) handler.postDelayed({ appendSongBatch(endIndex) }, 16L)
         }
         appendSongBatch(0)
 
