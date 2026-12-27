@@ -194,6 +194,7 @@ class MainActivity : AppCompatActivity() {
     private var videoRenderLimit = 60
     private val videoScanExecutor = Executors.newSingleThreadExecutor()
     private var musicScanRequestId = 0
+    private var songRenderRequestId = 0
     private var videoScanRequestId = 0
     // Defer Context-dependent helpers until onCreate, after Android attaches this Activity.
     private lateinit var videoThumbnailLoader: VideoThumbnailLoader
